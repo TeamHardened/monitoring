@@ -22,12 +22,13 @@ Prometheus' starting configuration watches the monitoring services themselves an
 
 ## On a host TeamHardened provisions
 
-Add an entry per service to `projects` (`settings.yml`). Prometheus' and Alertmanager's configuration then comes from your deployment, checked in the service's own image before it replaces the live file ([Configuration files from the host 🡽](https://codefloe.com/TeamHardened/TeamHardened/src/branch/master/roles/projects/README.md#configuration-files-from-the-host)). The password comes from the vault ([Secrets from the vault 🡽](https://codefloe.com/TeamHardened/TeamHardened/src/branch/master/roles/projects/README.md#secrets-from-the-vault)):
+Add an entry per service to `projects` (`settings.yml`): each clones this repository and runs its own directory's Compose file, following the default branch (or `branch: v1.0.1` to hold a release). Prometheus' and Alertmanager's configuration then comes from your deployment, checked in the service's own image before it replaces the live file ([Configuration files from the host 🡽](https://codefloe.com/TeamHardened/TeamHardened/src/branch/master/roles/projects/README.md#configuration-files-from-the-host)). The password comes from the vault ([Secrets from the vault 🡽](https://codefloe.com/TeamHardened/TeamHardened/src/branch/master/roles/projects/README.md#secrets-from-the-vault)):
 
 ```yaml
 projects:
   - name: prometheus
-    repo: samples/monitoring/prometheus
+    repo: https://codefloe.com/TeamHardened/monitoring.git   # or your fork
+    compose_file: prometheus/docker-compose.yml
     # scrape_password: your exporters' password, if Prometheus scrapes them
     # over TLS (as a var from the vault); generated, and unused, otherwise.
     secrets: [{ name: web_password, var: vault_monitoring_web_password }, scrape_password]
@@ -54,7 +55,8 @@ projects:
     egress_dns: false
 
   - name: alertmanager
-    repo: samples/monitoring/alertmanager
+    repo: https://codefloe.com/TeamHardened/monitoring.git   # or your fork
+    compose_file: alertmanager/docker-compose.yml
     secrets: [{ name: web_password, var: vault_monitoring_web_password }]
     configs:
       - service: alertmanager
@@ -69,7 +71,8 @@ projects:
     egress_dns: false
 
   - name: grafana
-    repo: samples/monitoring/grafana
+    repo: https://codefloe.com/TeamHardened/monitoring.git   # or your fork
+    compose_file: grafana/docker-compose.yml
     secrets: [admin_password, { name: web_password, var: vault_monitoring_web_password }]
     connects_to:
       - { project: prometheus, port: 9090 }
@@ -81,12 +84,12 @@ projects:
 # The hash Prometheus and Alertmanager check the password against. A fixed
 # salt keeps the file the same on every run, so it is not rewritten each time.
 monitoring_web_config: |
-  {{ lookup('file', playbook_dir ~ '/samples/monitoring/prometheus/config/web-config.yml') }}
+  {{ lookup('file', inventory_dir ~ '/monitoring/web-config.yml') }}
   basic_auth_users:
     monitoring: "{{ vault_monitoring_web_password | password_hash('bcrypt', salt='monitoringwebpassworde', rounds=10) }}"
 ```
 
-Copy the samples' files from `prometheus/config/` and `alertmanager/config/` into a `monitoring/` directory of your deployment and change them there: `src:` is read from the deployment directory. Put `vault_monitoring_web_password` in the vault (`ansible-vault edit`), 40 random characters. Grafana's admin password is generated on the host: read it with `sudo cat /var/lib/project-accounts/ct-grafana/project-secrets/admin_password`.
+Copy the samples' files from `prometheus/config/` (`web-config.yml` too) and `alertmanager/config/` into a `monitoring/` directory of your deployment and change them there: `src:` is read from the deployment directory. Put `vault_monitoring_web_password` in the vault (`ansible-vault edit`), 40 random characters. Grafana's admin password is generated on the host: read it with `sudo cat /var/lib/project-accounts/ct-grafana/project-secrets/admin_password`.
 
 **Without `configs`, Prometheus and Alertmanager ask for no password**: every account on the host can connect to their ports on `127.0.0.1`, read every host's metrics and silence alerts. The firewall still refuses all but the linked projects' accounts, the admins and root ([Admin ports through an SSH tunnel 🡽](https://codefloe.com/TeamHardened/TeamHardened/src/branch/master/roles/projects/README.md#admin-ports-through-an-ssh-tunnel)), but the password is the second lock.
 
